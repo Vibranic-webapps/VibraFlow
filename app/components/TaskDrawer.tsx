@@ -143,13 +143,15 @@ const TaskDrawer = forwardRef<TaskDrawerHandle, TaskDrawerProps>(function TaskDr
         if (Object.keys(errs).length > 0) return;
         setBusy(true);
         try {
-            await updateTask(task, {
+            const updated = await updateTask(task, {
                 ...editForm,
                 endDateTime: editForm.frequency ? editForm.startDateTime : editForm.endDateTime,
                 frequency: editForm.frequency ? (editForm.frequency as Task["frequency"]) : null,
                 recurrenceEnd: editForm.recurrenceEnd || null,
             });
-            toast.success("Task updated successfully");
+            // updateTask already showed the error toast and rolled back: keep the sheet open so nothing typed is lost.
+            if (!updated) return;
+            toast.success(`Saved “${updated.name}”`);
             closeForm();
         } finally {
             setBusy(false);

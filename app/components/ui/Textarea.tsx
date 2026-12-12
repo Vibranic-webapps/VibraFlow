@@ -19,7 +19,7 @@ export function Textarea({ label, hint, error, id, className, rows = 3, ...props
                 rows={rows}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? errorId(areaId) : hint ? hintId(areaId) : undefined}
-                className={cx(CONTROL, "min-h-24 resize-y py-3", className)}
+                className={cx(CONTROL, "min-h-24 resize-none py-3", className)}
                 {...props}
             />
         </Field>
