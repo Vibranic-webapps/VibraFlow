@@ -27,7 +27,7 @@ export function useTaskActions(setTasks: React.Dispatch<React.SetStateAction<Tas
             if (res.ok) {
                 const newTask: Task = await res.json();
                 setTasks(prev => [...prev, newTask]);
-                toast.success("Task added successfully");
+                toast.success(`Added “${newTask.name}”`);
                 return newTask;
             }
             toast.error(await apiErrorMessage(res, "Failed to add task."));
@@ -77,7 +77,7 @@ export function useTaskActions(setTasks: React.Dispatch<React.SetStateAction<Tas
             });
             if (res.ok) {
                 setTasks(prev => prev.filter(t => t.id !== task.id));
-                toast.success("Task deleted successfully");
+                toast.success(`Deleted “${task.name}”`);
                 return true;
             }
             toast.error(await apiErrorMessage(res, "Failed to delete task."));
