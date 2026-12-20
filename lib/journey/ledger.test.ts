@@ -1,6 +1,6 @@
-import { test } from "node:test";
+﻿import { test } from "node:test";
 import assert from "node:assert/strict";
-import { completionKey, ledgerChange, ledgerOps, type LedgerDb } from "./ledger.ts";
+import { completionKey, doneDatesByTask, ledgerChange, ledgerOps, occurrenceOp, type LedgerDb } from "./ledger.ts";
 
 test("completionKey: one-off task -> the bare task id", () => {
   assert.equal(completionKey("cl123"), "cl123");
@@ -82,4 +82,34 @@ test("ledgerOps: no change -> no ops", () => {
   const { db, calls } = fakeDb();
   assert.deepEqual(ledgerOps(db, "u1", "t1", null), []);
   assert.deepEqual(calls, []);
+});
+
+test("occurrenceOp: tick -> idempotent insert keyed <taskId>:<date>", () => {
+  const { db, calls } = fakeDb();
+  occurrenceOp(db, "u1", "t1", "2026-12-20", true);
+  assert.deepEqual(calls, [["createMany", { data: [{ userId: "u1", taskId: "t1", key: "t1:2026-12-20" }], skipDuplicates: true }]]);
+});
+
+test("occurrenceOp: untick -> delete by owner + key", () => {
+  const { db, calls } = fakeDb();
+  occurrenceOp(db, "u1", "t1", "2026-12-20", false);
+  assert.deepEqual(calls, [["deleteMany", { where: { userId: "u1", key: "t1:2026-12-20" } }]]);
+});
+
+test("occurrenceOp: a bad date throws before touching the db", () => {
+  const { db, calls } = fakeDb();
+  assert.throws(() => occurrenceOp(db, "u1", "t1", "2026-02-30", true), RangeError);
+  assert.deepEqual(calls, []);
+});
+
+test("doneDatesByTask: groups and sorts dates per task, skips one-off and orphaned rows", () => {
+  const rows = [
+    { taskId: "a", key: "a:2026-12-21" },
+    { taskId: "a", key: "a:2026-12-19" },
+    { taskId: "b", key: "b:2026-12-20" },
+    { taskId: "c", key: "c" },               // one-off key, no date
+    { taskId: null, key: "gone:2026-12-20" }, // task deleted
+    { taskId: "a", key: "a:not-a-date" },
+  ];
+  assert.deepEqual(doneDatesByTask(rows), { a: ["2026-12-19", "2026-12-21"], b: ["2026-12-20"] });
 });

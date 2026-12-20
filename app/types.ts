@@ -30,6 +30,8 @@ export interface Task {
     interval: number;
     byWeekday: number[];
     recurrenceEnd: string | null;
+    /** Recurring tasks only: occurrence dates (YYYY-MM-DD) ticked off. Absent on one-off tasks. */
+    doneDates?: string[];
     category?: {
         id: string;
         name: string;

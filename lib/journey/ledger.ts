@@ -48,7 +48,34 @@ export function ledgerChange(
   return patch.completed ? "add" : "remove";
 }
 
+/**
+ * Group ledger rows of recurring tasks into `{ [taskId]: ["YYYY-MM-DD", ...] }` (sorted).
+ * Rows without a task (deleted) or without a date suffix (one-off keys) are skipped.
+ */
+export function doneDatesByTask(rows: { taskId: string | null; key: string }[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const { taskId, key } of rows) {
+    if (!taskId || !key.startsWith(`${taskId}:`)) continue;
+    const date = key.slice(taskId.length + 1);
+    if (!DATE_ONLY.test(date)) continue;
+    (out[taskId] ??= []).push(date);
+  }
+  for (const id of Object.keys(out)) out[id].sort();
+  return out;
+}
+
 export type LedgerDb = Pick<PrismaClient, "taskCompletion">;
+
+/**
+ * The prisma op for ticking / un-ticking ONE occurrence of a recurring task.
+ * Same guarantees as `ledgerOps`: ticking twice counts once, un-ticking is idempotent and owner-scoped.
+ */
+export function occurrenceOp(db: LedgerDb, userId: string, taskId: string, date: string, done: boolean) {
+  const key = completionKey(taskId, date);
+  return done
+    ? db.taskCompletion.createMany({ data: [{ userId, taskId, key }], skipDuplicates: true })
+    : db.taskCompletion.deleteMany({ where: { userId, key } });
+}
 
 /**
  * The prisma ops to run in the same $transaction as the task update.

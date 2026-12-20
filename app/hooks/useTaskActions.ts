@@ -53,7 +53,8 @@ export function useTaskActions(setTasks: React.Dispatch<React.SetStateAction<Tas
             if (res.ok) {
                 // 2. Reconcile with the server's authoritative copy (invisible swap).
                 const updated: Task = await res.json();
-                setTasks(prev => prev.map(t => (t.id === task.id ? updated : t)));
+                // The PATCH response has no `doneDates` (only the list endpoint adds them): keep ours.
+                setTasks(prev => prev.map(t => (t.id === task.id ? { ...updated, doneDates: t.doneDates } : t)));
                 return updated;
             }
             // 3a. Server rejected — roll back to the pre-change snapshot.
