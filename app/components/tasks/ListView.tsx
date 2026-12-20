@@ -2,8 +2,9 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { Task, Category } from "@/app/types";
 import { priorityOptions } from "@/app/constants";
-import { taskBucket, taskStats, dueOf, priorityRank, groupByDay, groupByWeek, type DayGroup } from "@/app/lib/tasks";
+import { taskBucket, taskStats, dueOf, priorityRank, groupByDay, groupByWeek, isDone, type DayGroup } from "@/app/lib/tasks";
 import { useTaskActions } from "@/app/hooks/useTaskActions";
+import HabitStrip from "./HabitStrip";
 import TaskDrawer, { type TaskDrawerHandle } from "../TaskDrawer";
 import TaskDetailCard from "./TaskDetailCard";
 import { CategoryBadge } from "./CategoryBadge";
@@ -47,10 +48,10 @@ const STATUS_FILTERS = [["all", "All"], ["active", "Active"], ["completed", "Don
 
 export default function ListView({ tasks, setTasks, loading, categories, setCategories }: ListViewProps) {
     const drawer = useRef<TaskDrawerHandle>(null);
-    const { updateTask } = useTaskActions(setTasks);
-    // Keep only the id so the details sheet always shows the live task (Mark done updates it at once).
-    const [detailId, setDetailId] = useState<string | null>(null);
-    const detailTask = detailId ? tasks.find(t => t.id === detailId) ?? null : null;
+    const { updateTask, toggleOccurrence } = useTaskActions(setTasks);
+    // Keep only the id (+ optional day to highlight) so the details sheet always shows the live task.
+    const [detail, setDetail] = useState<{ id: string; date?: string } | null>(null);
+    const detailTask = detail ? tasks.find(t => t.id === detail.id) ?? null : null;
     const [editingId, setEditingId] = useState<string | null>(null);
 
     const [search, setSearch] = useState("");
@@ -75,8 +76,9 @@ export default function ListView({ tasks, setTasks, loading, categories, setCate
     const filtered = visible.filter(t => {
         if (search && !t.name.toLowerCase().includes(search.toLowerCase())) return false;
         if (catFilter && t.categoryId !== catFilter) return false;
-        if (statusFilter === "active" && t.completed) return false;
-        if (statusFilter === "completed" && !t.completed) return false;
+        // Recurring tasks are never "done" as a whole (isDone ignores the legacy flag for them).
+        if (statusFilter === "active" && isDone(t)) return false;
+        if (statusFilter === "completed" && !isDone(t)) return false;
         if (statusFilter === "favorite" && !t.favorite) return false;
         return true;
     });
@@ -91,16 +93,19 @@ export default function ListView({ tasks, setTasks, loading, categories, setCate
         const priority = priorityOptions.find(o => o.value === task.priority);
         const bucket = taskBucket(task, now);
         const isEditing = editingId === task.id;
+        // Recurring tasks get a Habit Strip instead of "Mark done"; their legacy `completed` flag is ignored.
+        const recurring = Boolean(task.frequency);
+        const finished = isDone(task);
 
         return (
             <Card
                 key={task.id}
                 as="article"
-                tone={task.completed ? "sunk" : bucket === "overdue" ? "raised" : "default"}
+                tone={finished ? "sunk" : bucket === "overdue" ? "raised" : "default"}
                 aria-label={task.name}
                 className={cx(
                     "flex flex-col gap-3",
-                    bucket === "overdue" && !task.completed && "border-danger",
+                    bucket === "overdue" && !finished && "border-danger",
                     isEditing && "ring-2 ring-accent ring-offset-2 ring-offset-paper",
                 )}
             >
@@ -112,15 +117,15 @@ export default function ListView({ tasks, setTasks, loading, categories, setCate
                         <button
                             type="button"
                             aria-haspopup="dialog"
-                            onClick={() => setDetailId(task.id)}
+                            onClick={() => setDetail({ id: task.id })}
                             className={cx(
                                 "focus-ring font-title min-h-11 w-full rounded-input text-left text-title leading-snug font-semibold wrap-break-word line-clamp-2",
-                                task.completed ? "text-ink-soft line-through decoration-2" : "text-ink",
+                                finished ? "text-ink-soft line-through decoration-2" : "text-ink",
                             )}
                         >
                             {task.name}
                         </button>
-                        {task.completed
+                        {finished
                             ? <Pill tone="ok" className="self-start"><CheckIcon width={14} height={14} aria-hidden="true" /> Done</Pill>
                             : <TaskDue task={task} />}
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -146,15 +151,19 @@ export default function ListView({ tasks, setTasks, loading, categories, setCate
                     </div>
                 </div>
 
+                {recurring && <HabitStrip task={task} variant="week" onToggle={toggleOccurrence} />}
+
                 <div className="flex items-center gap-2">
-                    <Button
-                        variant={task.completed ? "secondary" : "primary"}
-                        size="sm"
-                        className="min-w-0 flex-1"
-                        onClick={() => updateTask(task, { completed: !task.completed })}
-                    >
-                        {task.completed ? "Undo done" : "Mark done"}
-                    </Button>
+                    {!recurring && (
+                        <Button
+                            variant={task.completed ? "secondary" : "primary"}
+                            size="sm"
+                            className="min-w-0 flex-1"
+                            onClick={() => updateTask(task, { completed: !task.completed })}
+                        >
+                            {task.completed ? "Undo done" : "Mark done"}
+                        </Button>
+                    )}
                     <IconButton
                         label={task.favorite ? `Remove ${task.name} from favourites` : `Favourite ${task.name}`}
                         aria-pressed={task.favorite}
@@ -197,10 +206,12 @@ export default function ListView({ tasks, setTasks, loading, categories, setCate
 
             <TaskDetailCard
                 task={detailTask}
-                onClose={() => setDetailId(null)}
+                focusDate={detail?.date}
+                onClose={() => setDetail(null)}
                 onToggleDone={(t) => updateTask(t, { completed: !t.completed })}
-                onEdit={(t) => { setDetailId(null); drawer.current?.openEdit(t); }}
-                onDelete={(t) => { setDetailId(null); drawer.current?.requestDelete(t); }}
+                onToggleOccurrence={toggleOccurrence}
+                onEdit={(t) => { setDetail(null); drawer.current?.openEdit(t); }}
+                onDelete={(t) => { setDetail(null); drawer.current?.requestDelete(t); }}
             />
 
             {/* search + tools stay put; only the list below scrolls */}

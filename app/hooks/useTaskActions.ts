@@ -1,4 +1,5 @@
 "use client";
+import { useRef } from "react";
 import { Task } from "@/app/types";
 import { toast } from "sonner";
 import { toWireDateTimes } from "@/lib/datetime";
@@ -11,6 +12,13 @@ async function apiErrorMessage(res: Response, fallback: string): Promise<string>
         return typeof body?.error === "string" && body.error ? body.error : fallback;
     } catch {
         return fallback;
+    }
+}
+
+/** Thrown by toggleOccurrence when a tick could not be saved. `offline` picks the caption in the Habit Strip. */
+export class OccurrenceError extends Error {
+    constructor(public readonly offline: boolean) {
+        super(offline ? "offline" : "save failed");
     }
 }
 
@@ -53,7 +61,8 @@ export function useTaskActions(setTasks: React.Dispatch<React.SetStateAction<Tas
             if (res.ok) {
                 // 2. Reconcile with the server's authoritative copy (invisible swap).
                 const updated: Task = await res.json();
-                setTasks(prev => prev.map(t => (t.id === task.id ? updated : t)));
+                // The PATCH response has no `doneDates` (only the list endpoint adds them): keep ours.
+                setTasks(prev => prev.map(t => (t.id === task.id ? { ...updated, doneDates: t.doneDates } : t)));
                 return updated;
             }
             // 3a. Server rejected — roll back to the pre-change snapshot.
@@ -89,5 +98,60 @@ export function useTaskActions(setTasks: React.Dispatch<React.SetStateAction<Tas
         }
     };
 
-    return { createTask, updateTask, deleteTask };
+    // Ticks in flight per task. While one is pending we only reconcile the date we sent, so a slow
+    // response cannot un-tick a tile the user tapped a moment later.
+    const pendingTicks = useRef(new Map<string, number>());
+
+    /**
+     * Tick / untick one day of a recurring task (the Habit Strip).
+     * Optimistic: the tile flips at once. On failure the date is put back and this REJECTS with an
+     * OccurrenceError, so the strip can shake the tile and show its inline caption (no toast here).
+     */
+    const toggleOccurrence = async (task: Task, date: string, done: boolean): Promise<void> => {
+        const setDate = (on: boolean) => setTasks(prev => prev.map(t => {
+            if (t.id !== task.id) return t;
+            const next = new Set(t.doneDates ?? []);
+            if (on) next.add(date); else next.delete(date);
+            return { ...t, doneDates: [...next].sort() };
+        }));
+
+        setDate(done);
+        pendingTicks.current.set(task.id, (pendingTicks.current.get(task.id) ?? 0) + 1);
+        const finish = () => {
+            const left = (pendingTicks.current.get(task.id) ?? 1) - 1;
+            if (left > 0) pendingTicks.current.set(task.id, left); else pendingTicks.current.delete(task.id);
+            return left;
+        };
+
+        let res: Response;
+        try {
+            res = await fetch(`/api/tasks/${task.id}/occurrences`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ date, done }),
+            });
+        } catch {
+            finish();
+            setDate(!done);
+            throw new OccurrenceError(typeof navigator !== "undefined" && !navigator.onLine);
+        }
+
+        const left = finish();
+        if (!res.ok) {
+            setDate(!done);
+            throw new OccurrenceError(false);
+        }
+
+        // Reconcile with the server's copy. Unreadable body: keep the optimistic state, it was accepted.
+        const body: { doneDates?: unknown } | null = await res.json().catch(() => null);
+        const serverDates = Array.isArray(body?.doneDates) ? (body.doneDates as string[]) : null;
+        if (!serverDates) return;
+        if (left === 0) {
+            setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, doneDates: serverDates } : t)));
+        } else {
+            setDate(serverDates.includes(date));
+        }
+    };
+
+    return { createTask, updateTask, deleteTask, toggleOccurrence };
 }

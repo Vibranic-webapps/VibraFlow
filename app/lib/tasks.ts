@@ -2,6 +2,7 @@ import { Task } from "@/app/types";
 import { priorityOptions } from "@/app/constants";
 import { startOfDay, addDays } from "@/app/lib/calendar";
 import { dateOnlyToLocalDate } from "@/lib/datetime";
+import { dayKey, tileStateFor, recurringBucket, type HabitTileState } from "@/lib/habit";
 
 export type Bucket = "overdue" | "today" | "upcoming" | "completed";
 export type ItemKind = "task" | "event";
@@ -125,7 +126,36 @@ export const dueOf = (t: Task): Date | null => {
     return s ? new Date(s) : null;
 };
 
+// --- Habit strip helpers (recurring tasks). Pure logic lives in lib/habit.ts so it is unit-tested. ---
+export { dayKey } from "@/lib/habit";
+
+/** A recurring task is never "done" as a whole: each day is ticked on its own (doneDates). */
+export const isDone = (t: Task): boolean => !t.frequency && t.completed;
+
+/** Is this task ticked off on `day`? Recurring: the day is in doneDates. One-off: the completed flag. */
+export function isOccurrenceDone(task: Task, key: string): boolean {
+    return task.doneDates?.includes(key) ?? false;
+}
+
+export const isDoneOn = (task: Task, day: Date): boolean =>
+    task.frequency ? isOccurrenceDone(task, dayKey(day)) : task.completed;
+
+export function habitTileState(task: Task, day: Date, today: Date): HabitTileState {
+    return tileStateFor(occursOn(task, startOfDay(day)), isOccurrenceDone(task, dayKey(day)), dayKey(day), dayKey(today));
+}
+
+/** First day on or after `from` that a recurring task occurs (looks about a year ahead), or null. */
+export function nextOccurrence(task: Task, from: Date): Date | null {
+    const base = startOfDay(from);
+    for (let i = 0; i < 400; i++) {
+        const day = addDays(base, i);
+        if (occursOn(task, day)) return day;
+    }
+    return null;
+}
+
 export function taskBucket(t: Task, now = new Date()): Bucket {
+    if (t.frequency) return recurringBucket(occursOn(t, startOfDay(now)));
     if (t.completed) return "completed";
     const due = dueOf(t);
     if (!due) return "upcoming";
@@ -185,6 +215,9 @@ export function dueLabel(t: Task): string {
 }
 
 export function relativeDue(t: Task, now = new Date()): string {
+    // A recurring task has no single due date (its stored end is the first occurrence): say how often instead.
+    if (t.frequency) return `${startTimeLabel(t)} · ${recurrenceLabel(t)}`; // time first: a long weekday list truncates at the tail
+
     const due = dueOf(t);
     if (!due) return "No date";
 
@@ -287,15 +320,16 @@ export function groupByDay(tasks: Task[], now = new Date()): DayGroup[] {
     };
 
     for (const t of tasks) {
-        if (t.completed) { 
-            ensure("completed", "Completed", "completed", Number.MAX_SAFE_INTEGER, null).items.push(t); continue; 
+        if (isDone(t)) {
+            ensure("completed", "Completed", "completed", Number.MAX_SAFE_INTEGER, null).items.push(t); continue;
         }
 
-        if (taskBucket(t, now) === "overdue") { 
-            ensure("overdue", "Overdue", "overdue", -Infinity, null).items.push(t); continue; 
+        if (taskBucket(t, now) === "overdue") {
+            ensure("overdue", "Overdue", "overdue", -Infinity, null).items.push(t); continue;
         }
 
-        const due = dueOf(t);
+        // Recurring tasks sit under their next occurrence (today if it occurs today), not their first one.
+        const due = t.frequency ? nextOccurrence(t, now) : dueOf(t);
         if (!due) { 
             ensure("nodate", "No date", "upcoming", Number.MAX_SAFE_INTEGER - 1, null).items.push(t); continue; 
         }

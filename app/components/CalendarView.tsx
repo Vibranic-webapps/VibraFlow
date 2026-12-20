@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Task, Category } from "@/app/types";
 import { useCalendarGrid } from "@/app/hooks/useCalendarGrid";
 import { WEEKDAYS, isSameDay, addDays } from "@/app/lib/calendar";
-import { startTimeLabel, occursOn, weekStart } from "@/app/lib/tasks";
+import { startTimeLabel, occursOn, weekStart, dayKey, isDoneOn } from "@/app/lib/tasks";
 import { useTaskActions } from "@/app/hooks/useTaskActions";
 import TaskDrawer, { type TaskDrawerHandle } from "./TaskDrawer";
 import TimeGridView from "./TimeGridView";
@@ -39,12 +39,12 @@ const atMidnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDat
 export default function CalendarView({ tasks, setTasks, categories, setCategories }: CalendarViewProps) {
     const { viewDate, setViewDate, cells, goToPrevMonth, goToNextMonth, goToToday } = useCalendarGrid();
     const drawer = useRef<TaskDrawerHandle>(null);
-    const { updateTask } = useTaskActions(setTasks);
+    const { updateTask, toggleOccurrence } = useTaskActions(setTasks);
 
     const [viewMode, setViewMode] = useState<ViewMode>("month");
-    // Keep only the id so the details sheet always shows the live task.
-    const [detailId, setDetailId] = useState<string | null>(null);
-    const detailTask = detailId ? tasks.find(t => t.id === detailId) ?? null : null;
+    // Keep only the id (+ the day that was tapped) so the details sheet always shows the live task.
+    const [detail, setDetail] = useState<{ id: string; date?: string } | null>(null);
+    const detailTask = detail ? tasks.find(t => t.id === detail.id) ?? null : null;
     const [hiddenCats, setHiddenCats] = useState<Set<string>>(new Set());
     const [filterOpen, setFilterOpen] = useState(false);
 
@@ -111,7 +111,7 @@ export default function CalendarView({ tasks, setTasks, categories, setCategorie
                             const color = t.category?.color ?? UNCATEGORIZED_COLOR;
                             return (
                                 <span key={t.id} className="size-2 rounded-full border"
-                                    style={{ borderColor: color, background: t.completed ? "transparent" : color }} />
+                                    style={{ borderColor: color, background: isDoneOn(t, date) ? "transparent" : color }} />
                             );
                         })}
                         {extra > 0 && <span className="text-caption leading-none font-semibold text-ink-soft">+{extra}</span>}
@@ -161,16 +161,16 @@ export default function CalendarView({ tasks, setTasks, categories, setCategorie
                                 key={t.id}
                                 type="button"
                                 aria-haspopup="dialog"
-                                onClick={() => setDetailId(t.id)}
+                                onClick={() => setDetail({ id: t.id, date: dayKey(day) })}
                                 className="press focus-ring line flex min-h-11 w-full min-w-0 items-start gap-3 rounded-card bg-surface p-3 text-left"
                             >
                                 <CategoryBadge color={t.category?.color ?? UNCATEGORIZED_COLOR} icon={t.category?.icon} size="sm" />
                                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                                     <span className={cx("font-title text-body leading-snug font-semibold wrap-break-word",
-                                        t.completed ? "text-ink-soft line-through" : "text-ink")}>
+                                        isDoneOn(t, day) ? "text-ink-soft line-through" : "text-ink")}>
                                         {t.name}
                                     </span>
-                                    {t.completed
+                                    {isDoneOn(t, day)
                                         ? <span className="text-caption text-ink-soft">Done · {startTimeLabel(t)}</span>
                                         : <TaskDue task={t} />}
                                 </span>
@@ -194,10 +194,12 @@ export default function CalendarView({ tasks, setTasks, categories, setCategorie
 
             <TaskDetailCard
                 task={detailTask}
-                onClose={() => setDetailId(null)}
+                focusDate={detail?.date}
+                onClose={() => setDetail(null)}
                 onToggleDone={(t) => updateTask(t, { completed: !t.completed })}
-                onEdit={(t) => { setDetailId(null); drawer.current?.openEdit(t); }}
-                onDelete={(t) => { setDetailId(null); drawer.current?.requestDelete(t); }}
+                onToggleOccurrence={toggleOccurrence}
+                onEdit={(t) => { setDetail(null); drawer.current?.openEdit(t); }}
+                onDelete={(t) => { setDetail(null); drawer.current?.requestDelete(t); }}
             />
 
             <Sheet open={filterOpen} onClose={() => setFilterOpen(false)} title="Show categories"
@@ -247,7 +249,7 @@ export default function CalendarView({ tasks, setTasks, categories, setCategorie
                     <TimeGridView
                         days={rangeDays}
                         tasks={visibleTasks}
-                        onEditTask={(t) => setDetailId(t.id)}
+                        onEditTask={(t, day) => setDetail({ id: t.id, date: dayKey(day) })}
                         onUpdateTask={updateTask}
                         onCreateAt={(startDateTime, endDateTime) => drawer.current?.openAdd({ startDateTime, endDateTime })}
                     />

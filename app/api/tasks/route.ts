@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse, after } from "next/server";
 import { reportEvent } from "@/lib/vibradex";
 import { readInstantField, readDateOnlyField } from "@/lib/datetime";
+import { doneDatesByTask } from "@/lib/journey/ledger";
 
 export async function GET() {
     try {
@@ -11,7 +12,18 @@ export async function GET() {
         const { userId } = session;
 
         const tasks = await prisma.task.findMany({ where: { userId }, include: { category: true, state: true } })
-        return NextResponse.json(tasks);
+
+        // Recurring tasks: which occurrence dates are ticked off (Island Journey ledger).
+        const recurringIds = tasks.filter(t => t.frequency).map(t => t.id);
+        const rows = recurringIds.length
+            ? await prisma.taskCompletion.findMany({
+                where: { userId, taskId: { in: recurringIds } },
+                select: { taskId: true, key: true },
+            })
+            : [];
+        const doneDates = doneDatesByTask(rows);
+
+        return NextResponse.json(tasks.map(t => t.frequency ? { ...t, doneDates: doneDates[t.id] ?? [] } : t));
     } catch (error) {
         console.error("Error fetching tasks:", error);
         return NextResponse.json({ error: "Failed to fetch tasks" }, { status: 500 });
