@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Task } from "@/app/types";
-import { occursOn, isMultiDay, minutesIntoDay, startTimeLabel } from "@/app/lib/tasks";
+import { occursOn, isMultiDay, minutesIntoDay, startTimeLabel, isDoneOn } from "@/app/lib/tasks";
 import { isSameDay, toDateTimeValue } from "@/app/lib/calendar";
 
 const HOUR_PX = 48;
@@ -30,7 +30,8 @@ const DEFAULT_SCROLL_HOUR = 7;
 interface TimeGridViewProps {
     days: Date[];
     tasks: Task[];
-    onEditTask: (t: Task) => void;
+    /** `day` is the column that was tapped (a recurring task shows on many days). */
+    onEditTask: (t: Task, day: Date) => void;
     onUpdateTask: (t: Task, updates: Partial<Task>) => void;
     /** Fired when an empty part of a day column is clicked, with a 1h slot at the clicked time. */
     onCreateAt: (startDateTime: string, endDateTime: string) => void;
@@ -49,7 +50,7 @@ const withMinutes = (base: Date, minutes: number) =>
 
 type DragEdge = "top" | "bottom" | "move";
 interface DragState {
-    task: Task; edge: DragEdge; startY: number;
+    task: Task; edge: DragEdge; startY: number; tapDay: Date;
     origStart: number; origEnd: number; originDayIndex: number;
     moved: boolean;
     // Live values, kept on the ref so the drag survives the event relocating between columns.
@@ -210,7 +211,7 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
         suppressClickRef.current = true;
         setTimeout(() => { suppressClickRef.current = false; }, 0);
         // A "move" grab that never moved is really a click → open the task.
-        if (d.edge === "move" && !d.moved) { onEditTask(d.task); return; }
+        if (d.edge === "move" && !d.moved) { onEditTask(d.task, d.tapDay); return; }
 
         const unchanged = d.curDay === d.originDayIndex && d.curStart === d.origStart && d.curEnd === d.origEnd;
         if (unchanged) return;
@@ -223,10 +224,10 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
         });
     };
 
-    const startDrag = (startX: number, startY: number, task: Task, edge: DragEdge, origStart: number, origEnd: number) => {
+    const startDrag = (startX: number, startY: number, task: Task, edge: DragEdge, origStart: number, origEnd: number, tapDay: Date) => {
         const originDayIndex = days.findIndex(day => isSameDay(day, new Date(task.startDateTime!)));
         dragRef.current = {
-            task, edge, startY, origStart, origEnd, originDayIndex, moved: false,
+            task, edge, startY, tapDay, origStart, origEnd, originDayIndex, moved: false,
             curStart: origStart, curEnd: origEnd, curDay: originDayIndex,
             startScrollTop: scrollerRef.current?.scrollTop ?? 0, lastX: startX, lastY: startY,
         };
@@ -261,7 +262,7 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
         };
     }, []);
 
-    const onEventPointerDown = (e: React.PointerEvent, task: Task, edge: DragEdge, origStart: number, origEnd: number) => {
+    const onEventPointerDown = (e: React.PointerEvent, task: Task, edge: DragEdge, origStart: number, origEnd: number, tapDay: Date) => {
         e.stopPropagation();
         const el = e.currentTarget as HTMLElement;
         const { pointerId, clientX: x, clientY: y } = e;
@@ -271,7 +272,7 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
             e.preventDefault();
             // Capture so move/up keep arriving once the pointer leaves the small handle.
             try { el.setPointerCapture(pointerId); } catch { }
-            startDrag(x, y, task, edge, origStart, origEnd);
+            startDrag(x, y, task, edge, origStart, origEnd, tapDay);
             return;
         }
 
@@ -283,7 +284,7 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
         const onUp = (ev: PointerEvent) => {
             if (ev.pointerId !== pointerId) return;
             cancelPending();
-            onEditTask(task); // a quick tap opens the task
+            onEditTask(task, tapDay); // a quick tap opens the task
         };
         const onCancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) cancelPending(); };
         window.addEventListener("pointermove", onMove);
@@ -292,7 +293,7 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
         const timer = window.setTimeout(() => {
             cancelPending();
             try { el.setPointerCapture(pointerId); } catch { }
-            startDrag(x, y, task, edge, origStart, origEnd);
+            startDrag(x, y, task, edge, origStart, origEnd, tapDay);
         }, LONG_PRESS_MS);
         pendingRef.current = {
             timer,
@@ -336,10 +337,10 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
                                     {allDayForDay(d).map(t => {
                                         const color = t.category?.color ?? "var(--accent)";
                                         return (
-                                            <button key={t.id} type="button" onClick={() => onEditTask(t)}
+                                            <button key={t.id} type="button" onClick={() => onEditTask(t, d)}
                                                 aria-label={t.name}
                                                 style={{ background: `color-mix(in srgb, ${color} 28%, var(--surface))`, borderLeft: `4px solid ${color}` }}
-                                                className={`press focus-ring min-h-11 truncate rounded-input px-1.5 text-left text-caption font-semibold ${t.completed ? "text-ink-soft line-through" : "text-ink"}`}>
+                                                className={`press focus-ring min-h-11 truncate rounded-input px-1.5 text-left text-caption font-semibold ${isDoneOn(t, d) ? "text-ink-soft line-through" : "text-ink"}`}>
                                                 {t.name}
                                             </button>
                                         );
@@ -419,21 +420,21 @@ export default function TimeGridView({ days, tasks, onEditTask, onUpdateTask, on
                                             onContextMenu={(e) => e.preventDefault()}
                                             className={`absolute right-0.5 left-0.5 overflow-hidden rounded-input select-none [-webkit-touch-callout:none] ${live ? "z-20 ring-2 ring-accent shadow-lift" : ""}`}>
                                             <div className={`${handle} top-0`}
-                                                onPointerDown={(e) => onEventPointerDown(e, t, "top", baseStart, baseEnd)} />
+                                                onPointerDown={(e) => onEventPointerDown(e, t, "top", baseStart, baseEnd, day)} />
 
                                             <div
                                                 role="button"
                                                 tabIndex={0}
                                                 aria-label={`${t.name}, ${startTimeLabel(t)}`}
-                                                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEditTask(t); } }}
-                                                onPointerDown={(e) => onEventPointerDown(e, t, "move", baseStart, baseEnd)}
-                                                className={`focus-ring h-full w-full cursor-grab touch-pan-y px-1 py-0.5 text-left text-caption active:cursor-grabbing ${t.completed ? "text-ink-soft line-through" : "text-ink"}`}>
+                                                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onEditTask(t, day); } }}
+                                                onPointerDown={(e) => onEventPointerDown(e, t, "move", baseStart, baseEnd, day)}
+                                                className={`focus-ring h-full w-full cursor-grab touch-pan-y px-1 py-0.5 text-left text-caption active:cursor-grabbing ${isDoneOn(t, day) ? "text-ink-soft line-through" : "text-ink"}`}>
                                                 <span className="block truncate font-semibold">{t.name}</span>
                                                 <span className="block truncate text-ink-soft tabular-nums">{startTimeLabel(t)}</span>
                                             </div>
 
                                             <div className={`${handle} bottom-0`}
-                                                onPointerDown={(e) => onEventPointerDown(e, t, "bottom", baseStart, baseEnd)} />
+                                                onPointerDown={(e) => onEventPointerDown(e, t, "bottom", baseStart, baseEnd, day)} />
                                         </div>
                                     );
                                 })}
