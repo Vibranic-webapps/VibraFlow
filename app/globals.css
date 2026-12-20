@@ -110,6 +110,11 @@ body {
   --t-tap: 120ms;
   --t-pop: 220ms;
 
+  /* Island view */
+  --island-marker: 22px;   /* the "you are here" dot */
+  --island-dot: 8px;       /* breadcrumb stamp on a done point */
+  --island-pulse: 1800ms;  /* one pulse; the marker plays it 3 times */
+
   /* font stacks (the next/font variables are set in layout.tsx) */
   --ff-title: var(--font-fredoka), "Baloo 2", ui-rounded, system-ui, sans-serif;
   --ff-sticker: var(--font-caveat-brush), "Segoe Print", cursive;
@@ -268,7 +273,26 @@ body {
   animation-delay: calc(var(--i) * 45ms);
 }
 
+/* Island marker: a short pop when it appears (or its point changes), then three pulses and rest. */
+@keyframes island-marker-pop {
+  from { transform: scale(.6); opacity: 0; }
+  to   { transform: scale(1); opacity: 1; }
+}
+@keyframes island-marker-pulse {
+  from { transform: scale(1); opacity: .9; }
+  to   { transform: scale(1.9); opacity: 0; }
+}
+.island-marker-pop {
+  animation: island-marker-pop var(--t-pop) var(--ease-pop) both;
+}
+/* Base opacity 0: with motion off the ring simply never shows. */
+.island-marker-pulse {
+  opacity: 0;
+  animation: island-marker-pulse var(--island-pulse) var(--ease-out) 220ms 3 both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .island-marker-pop, .island-marker-pulse { animation: none; }
   .ptr-sweep .ptr-seg { animation: none; }
   .press { transition: none; }
   .press:active:not(:disabled):not([aria-disabled="true"]) { transform: none; }

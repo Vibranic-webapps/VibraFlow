@@ -36,7 +36,16 @@ export const BoardIcon = (p: IconProps) => (
     </Icon>
 );
 
-export const CalendarIcon = (p: IconProps) => (
+/** Island: a mound with a flag over a wave line. */
+export const IslandIcon = (p: IconProps) => (
+    <Icon {...p}>
+        <path d="M4.5 17c1.2-4.2 4-6.5 7.5-6.5s6.3 2.3 7.5 6.5" />
+        <path d="M12 10.5V4l5 2-5 2" />
+        <path d="M3 20.5c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0" />
+    </Icon>
+);
+
+export const CalendarIcon =(p: IconProps) => (
     <Icon {...p}>
         <rect x="4" y="5" width="16" height="15" rx="3" />
         <path d="M4 10h16M9 3v4M15 3v4" />
