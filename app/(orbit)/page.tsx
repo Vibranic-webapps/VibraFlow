@@ -9,18 +9,25 @@ import TodoView from "@/app/components/TodoView";
 import AccountMenu from "@/app/components/auth/AccountMenu";
 import { PullToRefresh } from "@/app/components/ui/PullToRefresh";
 import { TabBar, type TabItem } from "@/app/components/ui/TabBar";
-import { BoardIcon, CalendarIcon, CheckIcon } from "@/app/components/ui/icons";
+import { BoardIcon, CalendarIcon, CheckIcon, IslandIcon } from "@/app/components/ui/icons";
+import IslandView from "@/app/components/island/IslandView";
+import { useJourney } from "@/app/hooks/useJourney";
 
-type View = "tasks" | "calendar" | "categories" | "todos";
+type View = "island" | "tasks" | "calendar" | "categories" | "todos";
+
+// The tab the app opens on. Flip to "tasks" to open on the planner again.
+const DEFAULT_VIEW: View = "island";
 
 // Phase 1 tab labels match today's content. Phase 2 swaps these for Board / Calendar / Backpack.
 const PHASE1_TABS: TabItem[] = [
+    { id: "island", label: "Island", icon: <IslandIcon /> },
     { id: "tasks", label: "Tasks", icon: <BoardIcon /> },
     { id: "calendar", label: "Calendar", icon: <CalendarIcon /> },
     { id: "todos", label: "Todos", icon: <CheckIcon /> },
 ];
 
 const VIEW_TITLES: Record<View, string> = {
+    island: "Island",
     tasks: "Tasks",
     calendar: "Calendar",
     categories: "Categories",
@@ -31,18 +38,19 @@ export default function Page() {
     const { tasks, setTasks, loading: tasksLoading, refresh: refreshTasks } = useTasks();
     const { categories, setCategories, refresh: refreshCategories } = useCategories();
     const { states, setStates, loading: statesLoading, refresh: refreshStates } = useTodoStates();
-    const [view, setView] = useState<View>("tasks");
+    const journey = useJourney();
+    const [view, setView] = useState<View>(DEFAULT_VIEW);
 
     // Pull-to-refresh: refetch the data only (never reloads the app). Any failed list = "couldn't refresh".
     const refreshAll = async () => {
-        const results = await Promise.all([refreshTasks(), refreshCategories(), refreshStates()]);
+        const results = await Promise.all([refreshTasks(), refreshCategories(), refreshStates(), journey.refresh()]);
         if (results.some((ok) => !ok)) throw new Error("refresh failed");
     };
 
     // Swipe sideways to move between tabs. We ignore swipes that begin inside a
     // horizontally-scrollable region (calendar time grid, todos board) so those
     // keep their own horizontal scroll.
-    const SWIPE_TABS = ["tasks", "calendar", "todos"] as const;
+    const SWIPE_TABS = ["island", "tasks", "calendar", "todos"] as const;
     const touchStart = useRef<{ x: number; y: number; skip: boolean } | null>(null);
 
     const onTouchStart = (e: React.TouchEvent) => {
@@ -74,6 +82,7 @@ export default function Page() {
             </header>
             {/* The ONE scroll area. A view that wants the full height (calendar) fills it with flex-1 + min-h-0. */}
             <PullToRefresh onRefresh={refreshAll}>
+                {view === "island" && <IslandView journey={journey} onOpenTasks={() => setView("tasks")} />}
                 {view === "tasks" && <ListView tasks={tasks} setTasks={setTasks} categories={categories} setCategories={setCategories} loading={tasksLoading} />}
                 {view === "calendar" && <CalendarView tasks={tasks} setTasks={setTasks} categories={categories} setCategories={setCategories} />}
                 {view === "todos" && (

@@ -177,6 +177,13 @@ export const LIFTS = [
     { token: "lift-up", cls: "shadow-lift-up", use: "Sheet, upward (3px)" },
 ] as const;
 
+/** Island view sizes (real values live in app/globals.css :root). */
+export const ISLAND_TOKENS = [
+    { token: "island-marker", value: "22px", use: "The you-are-here dot" },
+    { token: "island-dot", value: "8px", use: "Breadcrumb stamp on a done point" },
+    { token: "island-pulse", value: "1800ms", use: "One pulse; the marker plays it 3 times" },
+] as const;
+
 export const SPACING = [
     { token: "s-1", cls: "p-1 / gap-1", px: 4 },
     { token: "s-2", cls: "p-2 / gap-2", px: 8 },
