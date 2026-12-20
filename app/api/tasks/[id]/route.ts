@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse, after } from "next/server";
 import { reportEvent } from "@/lib/vibradex";
 import { readInstantField, readDateOnlyField } from "@/lib/datetime";
+import { ledgerChange, ledgerOps } from "@/lib/journey/ledger";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }
 ) {
@@ -31,7 +32,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         const until = readDateOnlyField(recurrenceEnd, "recurrenceEnd");
         if (!until.ok) return NextResponse.json({ error: until.error, field: "recurrenceEnd" }, { status: 400 });
 
-        const updatedTask = await prisma.task.update({
+        // Island Journey: flipping `completed` on a one-off task writes/removes its ledger step
+        // in the same transaction as the task update (never one without the other).
+        const change = ledgerChange(task, { completed, frequency });
+
+        const [updatedTask] = await prisma.$transaction([prisma.task.update({
             where: { id: id },
             data: {
                 name,
@@ -51,7 +56,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
                 order: typeof order === "number" ? order : undefined,
             },
             include: { category: true, state: true }
-        });
+        }), ...ledgerOps(prisma, userId, task.id, change)]);
 
         after(() => reportEvent("Task updated", { details: { taskId: updatedTask.id, name: updatedTask.name, userId } }));
 

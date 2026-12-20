@@ -31,6 +31,8 @@ model User {
   updatedAt      DateTime               @updatedAt
   sessions       Session[]
   passwordResetTokens PasswordResetToken[]
+  completions    TaskCompletion[]
+  wishItems      WishItem[]
 }
 
 model Session {
@@ -107,10 +109,54 @@ model Task {
   stateId        String?
   state          TodoState?              @relation(fields: [stateId], references: [id])
   order          Int                     @default(0)
+  completions    TaskCompletion[]
 
   @@index([userId])
   @@index([categoryId])
   @@index([stateId])
+}
+
+// Island Journey step ledger: one row = one step walked. Survives task deletion (taskId -> NULL),
+// so deleting a finished task never moves the character back. The unique [userId, key] makes
+// completing twice a no-op. key = "<taskId>" (one-off) or "<taskId>:YYYY-MM-DD" (recurring occurrence).
+model TaskCompletion {
+  id             String                  @id @default(cuid())
+  userId         String
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId         String?
+  task           Task?                   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  key            String
+  completedAt    DateTime                @default(now())
+
+  @@unique([userId, key])
+  @@index([userId])
+  @@index([taskId])
+}
+
+enum WishSource {
+  LOCAL
+  VIBRAVAULT
+}
+
+// Wishlist item shown on the journey. Money in integer cents (never floats).
+model WishItem {
+  id             String                  @id @default(cuid())
+  userId         String
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  note           String?
+  priceCents     Int?
+  savedCents     Int?
+  source         WishSource              @default(LOCAL)
+  externalId     String?
+  targetMonth    DateTime?
+  boughtAt       DateTime?
+  syncedAt       DateTime?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  @@unique([userId, source, externalId])
+  @@index([userId])
 }
 
 model ColorPreset {
